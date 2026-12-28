@@ -1,7 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Avatar from '../../components/common/Avatar'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
+import { extractApiError } from '../../services/api'
+import { authService } from '../../services/authService'
+import { userService } from '../../services/userService'
 import { validateImageFile } from '../../utils/formatters'
 
 export default function SettingsPage() {
@@ -10,18 +13,35 @@ export default function SettingsPage() {
 
   const [profile, setProfile] = useState({
     full_name: user?.full_name || '',
-    bio: user?.bio || '',
-    website: user?.website || '',
-    location: user?.location || '',
-    date_of_birth: user?.date_of_birth || '',
+    bio: '',
+    website: '',
+    location: '',
+    date_of_birth: '',
   })
+  const [savingProfile, setSavingProfile] = useState(false)
   const [passwords, setPasswords] = useState({
     current_password: '',
     new_password: '',
     confirm_password: '',
   })
+  const [savingPassword, setSavingPassword] = useState(false)
 
-  const handleAvatarChange = (e) => {
+  useEffect(() => {
+    userService
+      .getMyProfile()
+      .then((data) => {
+        setProfile({
+          full_name: data.full_name || '',
+          bio: data.bio || '',
+          website: data.website || '',
+          location: data.location || '',
+          date_of_birth: data.date_of_birth || '',
+        })
+      })
+      .catch(() => {})
+  }, [])
+
+  const handleAvatarChange = async (e) => {
     const file = e.target.files?.[0]
     if (!file) return
     const err = validateImageFile(file)
@@ -29,18 +49,40 @@ export default function SettingsPage() {
       showToast(err, 'error')
       return
     }
-    const url = URL.createObjectURL(file)
-    updateUser({ avatar_url: url })
-    showToast('Profile picture updated', 'success')
+    try {
+      const formData = new FormData()
+      formData.append('avatar', file)
+      const updated = await userService.updateMyProfile(formData)
+      updateUser({ avatar_url: updated.avatar_url })
+      showToast('Profile picture updated', 'success')
+    } catch (error) {
+      showToast(extractApiError(error, 'Failed to update photo.'), 'error')
+    }
   }
 
-  const handleProfileSave = (e) => {
+  const handleProfileSave = async (e) => {
     e.preventDefault()
-    updateUser(profile)
-    showToast('Profile settings saved', 'success')
+    setSavingProfile(true)
+    try {
+      const formData = new FormData()
+      formData.append('full_name', profile.full_name)
+      formData.append('bio', profile.bio)
+      formData.append('website', profile.website)
+      formData.append('location', profile.location)
+      if (profile.date_of_birth) {
+        formData.append('date_of_birth', profile.date_of_birth)
+      }
+      const updated = await userService.updateMyProfile(formData)
+      updateUser({ full_name: updated.full_name, avatar_url: updated.avatar_url })
+      showToast('Profile settings saved', 'success')
+    } catch (error) {
+      showToast(extractApiError(error, 'Failed to save profile.'), 'error')
+    } finally {
+      setSavingProfile(false)
+    }
   }
 
-  const handlePasswordSave = (e) => {
+  const handlePasswordSave = async (e) => {
     e.preventDefault()
     if (passwords.new_password.length < 8) {
       showToast('New password must be at least 8 characters.', 'error')
@@ -50,12 +92,20 @@ export default function SettingsPage() {
       showToast('New passwords do not match.', 'error')
       return
     }
-    setPasswords({
-      current_password: '',
-      new_password: '',
-      confirm_password: '',
-    })
-    showToast('Password updated successfully', 'success')
+    setSavingPassword(true)
+    try {
+      await authService.changePassword(passwords)
+      setPasswords({
+        current_password: '',
+        new_password: '',
+        confirm_password: '',
+      })
+      showToast('Password updated successfully', 'success')
+    } catch (error) {
+      showToast(extractApiError(error, 'Failed to update password.'), 'error')
+    } finally {
+      setSavingPassword(false)
+    }
   }
 
   return (
@@ -141,9 +191,10 @@ export default function SettingsPage() {
 
           <button
             type="submit"
-            className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"
+            disabled={savingProfile}
+            className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
           >
-            Save profile
+            {savingProfile ? 'Saving...' : 'Save profile'}
           </button>
         </form>
       </div>
@@ -180,9 +231,10 @@ export default function SettingsPage() {
           />
           <button
             type="submit"
-            className="rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
+            disabled={savingPassword}
+            className="rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
           >
-            Update password
+            {savingPassword ? 'Updating...' : 'Update password'}
           </button>
         </form>
       </div>

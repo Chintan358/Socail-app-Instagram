@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { ImagePlus, X } from 'lucide-react'
 import Modal from '../common/Modal'
-import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
+import { extractApiError } from '../../services/api'
+import { postService } from '../../services/postService'
 import { validateImageFile } from '../../utils/formatters'
 
 export default function CreatePostModal({ isOpen, onClose, onCreated }) {
-  const { user } = useAuth()
   const { showToast } = useToast()
   const [file, setFile] = useState(null)
   const [preview, setPreview] = useState('')
@@ -52,32 +52,28 @@ export default function CreatePostModal({ isOpen, onClose, onCreated }) {
       return
     }
     setSubmitting(true)
-    setProgress(35)
+    setError('')
+    setProgress(10)
 
-    // Phase 5 will upload FormData via Axios with real onUploadProgress.
-    setTimeout(() => {
-      setProgress(100)
-      const createdPost = {
-        id: Date.now(),
-        author: {
-          id: user?.id || 1,
-          username: user?.username || 'alex_morgan',
-          full_name: user?.full_name || 'Alex Morgan',
-          avatar_url: user?.avatar_url,
-        },
-        image_url: preview,
-        caption: caption.trim(),
-        likes_count: 0,
-        comments_count: 0,
-        is_liked: false,
-        is_bookmarked: false,
-        created_at: new Date().toISOString(),
-      }
-      if (onCreated) onCreated(createdPost)
+    try {
+      const formData = new FormData()
+      formData.append('image', file)
+      formData.append('caption', caption.trim())
+
+      const created = await postService.createPost(formData, (evt) => {
+        if (evt.total) {
+          setProgress(Math.round((evt.loaded * 100) / evt.total))
+        }
+      })
+      if (onCreated) onCreated(created)
       showToast('Post published!', 'success')
       resetState()
       onClose()
-    }, 350)
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to publish post.'))
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (

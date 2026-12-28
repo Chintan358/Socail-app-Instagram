@@ -1,25 +1,52 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Avatar from '../common/Avatar'
+import { UserRowSkeleton } from '../common/Skeleton'
 import { useAuth } from '../../context/AuthContext'
-import { SAMPLE_SUGGESTED_USERS } from '../../utils/mockData'
+import { useToast } from '../../context/ToastContext'
+import { userService } from '../../services/userService'
 
-export default function RightSidebar({ suggestions = SAMPLE_SUGGESTED_USERS, onToggleFollow }) {
+export default function RightSidebar() {
   const { user } = useAuth()
-  const [followedIds, setFollowedIds] = useState(() =>
-    new Set(suggestions.filter((u) => u.is_following).map((u) => u.id))
-  )
+  const { showToast } = useToast()
+  const [suggestions, setSuggestions] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [followedIds, setFollowedIds] = useState(new Set())
 
-  const handleFollow = (targetUser) => {
-    if (onToggleFollow) {
-      onToggleFollow(targetUser)
+  useEffect(() => {
+    let active = true
+    userService
+      .getSuggestions()
+      .then((data) => {
+        if (!active) return
+        setSuggestions(Array.isArray(data) ? data : [])
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
     }
-    setFollowedIds((prev) => {
-      const next = new Set(prev)
-      if (next.has(targetUser.id)) next.delete(targetUser.id)
-      else next.add(targetUser.id)
-      return next
-    })
+  }, [])
+
+  const handleFollow = async (person) => {
+    const isFollowing = followedIds.has(person.id)
+    try {
+      if (isFollowing) {
+        await userService.unfollow(person.username)
+        setFollowedIds((prev) => {
+          const next = new Set(prev)
+          next.delete(person.id)
+          return next
+        })
+      } else {
+        await userService.follow(person.username)
+        setFollowedIds((prev) => new Set(prev).add(person.id))
+      }
+    } catch {
+      showToast('Could not update follow status.', 'error')
+    }
   }
 
   return (
@@ -53,52 +80,58 @@ export default function RightSidebar({ suggestions = SAMPLE_SUGGESTED_USERS, onT
           </Link>
         </div>
 
-        <div className="space-y-3">
-          {suggestions.map((person) => {
-            const isFollowing = followedIds.has(person.id)
-            return (
-              <div
-                key={person.id}
-                className="flex items-center justify-between gap-2"
-              >
-                <Link
-                  to={`/profile/${person.username}`}
-                  className="flex min-w-0 items-center gap-2.5"
+        {loading ? (
+          <div className="space-y-2">
+            <UserRowSkeleton />
+            <UserRowSkeleton />
+            <UserRowSkeleton />
+          </div>
+        ) : suggestions.length === 0 ? (
+          <p className="text-xs text-slate-500">No suggestions right now.</p>
+        ) : (
+          <div className="space-y-3">
+            {suggestions.map((person) => {
+              const isFollowing = followedIds.has(person.id)
+              return (
+                <div
+                  key={person.id}
+                  className="flex items-center justify-between gap-2"
                 >
-                  <Avatar
-                    src={person.avatar_url}
-                    alt={person.full_name || person.username}
-                    size="sm"
-                  />
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-slate-900 hover:underline">
-                      {person.username}
-                    </p>
-                    <p className="truncate text-xs text-slate-500">
-                      {person.full_name}
-                    </p>
-                  </div>
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => handleFollow(person)}
-                  className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                    isFollowing
-                      ? 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                      : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
-                  }`}
-                >
-                  {isFollowing ? 'Following' : 'Follow'}
-                </button>
-              </div>
-            )
-          })}
-        </div>
+                  <Link
+                    to={`/profile/${person.username}`}
+                    className="flex min-w-0 items-center gap-2.5"
+                  >
+                    <Avatar
+                      src={person.avatar_url}
+                      alt={person.full_name || person.username}
+                      size="sm"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-slate-900 hover:underline">
+                        {person.username}
+                      </p>
+                      <p className="truncate text-xs text-slate-500">
+                        {person.full_name}
+                      </p>
+                    </div>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => handleFollow(person)}
+                    className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      isFollowing
+                        ? 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                        : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
+                    }`}
+                  >
+                    {isFollowing ? 'Following' : 'Follow'}
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        )}
       </div>
-
-      <p className="px-2 text-xs text-slate-400">
-        Trending creators &middot; Built with React, Django &amp; Cloudinary
-      </p>
     </aside>
   )
 }

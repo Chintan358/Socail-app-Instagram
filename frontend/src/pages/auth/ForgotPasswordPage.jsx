@@ -2,17 +2,27 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import Logo from '../../components/common/Logo'
 import { useToast } from '../../context/ToastContext'
+import { authService } from '../../services/authService'
 
 export default function ForgotPasswordPage() {
   const { showToast } = useToast()
   const [email, setEmail] = useState('')
   const [sent, setSent] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
     if (!email.trim()) return
-    setSent(true)
-    showToast('If an account exists, a reset link has been sent.', 'success')
+    setSubmitting(true)
+    try {
+      await authService.forgotPassword(email.trim())
+      setSent(true)
+      showToast('If an account exists, a reset link has been sent.', 'success')
+    } catch {
+      showToast('Could not process request. Please try again.', 'error')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -45,9 +55,10 @@ export default function ForgotPasswordPage() {
             />
             <button
               type="submit"
-              className="w-full rounded-xl bg-indigo-600 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"
+              disabled={submitting}
+              className="w-full rounded-xl bg-indigo-600 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
             >
-              Send reset link
+              {submitting ? 'Sending...' : 'Send reset link'}
             </button>
           </form>
         )}

@@ -1,9 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Heart, Bookmark, Send, Trash2 } from 'lucide-react'
 import Modal from '../common/Modal'
 import Avatar from '../common/Avatar'
 import { useAuth } from '../../context/AuthContext'
+import { useToast } from '../../context/ToastContext'
+import { extractApiError } from '../../services/api'
+import { postService } from '../../services/postService'
 import { formatRelativeTime } from '../../utils/formatters'
 
 export default function PostDetailModal({
@@ -14,36 +17,56 @@ export default function PostDetailModal({
   onBookmarkToggle,
 }) {
   const { user } = useAuth()
+  const { showToast } = useToast()
   const [commentText, setCommentText] = useState('')
-  const [comments, setComments] = useState([
-    {
-      id: 1,
-      author: { username: 'sofia_r', full_name: 'Sofia Rodriguez' },
-      content: 'Amazing composition!',
-      created_at: new Date(Date.now() - 45 * 60 * 1000).toISOString(),
-    },
-  ])
+  const [comments, setComments] = useState([])
+  const [loadingComments, setLoadingComments] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    if (!isOpen || !post?.id) return
+    let active = true
+    setLoadingComments(true)
+    postService
+      .getComments(post.id)
+      .then((data) => {
+        if (active) setComments(data.results || [])
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingComments(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [isOpen, post?.id])
 
   if (!post) return null
 
-  const handleAddComment = (e) => {
+  const handleAddComment = async (e) => {
     e.preventDefault()
     const trimmed = commentText.trim()
     if (!trimmed) return
-    setComments((prev) => [
-      ...prev,
-      {
-        id: Date.now(),
-        author: {
-          username: user?.username || 'alex_morgan',
-          full_name: user?.full_name || 'Alex Morgan',
-          avatar_url: user?.avatar_url,
-        },
-        content: trimmed,
-        created_at: new Date().toISOString(),
-      },
-    ])
-    setCommentText('')
+    setSubmitting(true)
+    try {
+      const created = await postService.addComment(post.id, trimmed)
+      setComments((prev) => [...prev, created])
+      setCommentText('')
+    } catch (err) {
+      showToast(extractApiError(err, 'Could not add comment.'), 'error')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleDeleteComment = async (commentId) => {
+    try {
+      await postService.deleteComment(commentId)
+      setComments((prev) => prev.filter((c) => c.id !== commentId))
+      showToast('Comment deleted', 'info')
+    } catch {
+      showToast('Could not delete comment.', 'error')
+    }
   }
 
   return (
@@ -89,34 +112,38 @@ export default function PostDetailModal({
             )}
 
             <div className="mt-4 max-h-48 space-y-3 overflow-y-auto pr-1">
-              {comments.map((c) => (
-                <div
-                  key={c.id}
-                  className="flex items-start justify-between gap-2 text-sm"
-                >
-                  <div>
-                    <span className="mr-1.5 font-semibold text-slate-900">
-                      {c.author?.username}
-                    </span>
-                    <span className="text-slate-700">{c.content}</span>
-                    <p className="text-[11px] text-slate-400">
-                      {formatRelativeTime(c.created_at)}
-                    </p>
+              {loadingComments ? (
+                <p className="text-xs text-slate-400">Loading comments...</p>
+              ) : comments.length === 0 ? (
+                <p className="text-xs text-slate-400">No comments yet.</p>
+              ) : (
+                comments.map((c) => (
+                  <div
+                    key={c.id}
+                    className="flex items-start justify-between gap-2 text-sm"
+                  >
+                    <div>
+                      <span className="mr-1.5 font-semibold text-slate-900">
+                        {c.author?.username}
+                      </span>
+                      <span className="text-slate-700">{c.content}</span>
+                      <p className="text-[11px] text-slate-400">
+                        {formatRelativeTime(c.created_at)}
+                      </p>
+                    </div>
+                    {c.author?.username === user?.username && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteComment(c.id)}
+                        className="text-slate-400 hover:text-rose-600"
+                        aria-label="Delete comment"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                   </div>
-                  {c.author?.username === user?.username && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setComments((prev) => prev.filter((x) => x.id !== c.id))
-                      }
-                      className="text-slate-400 hover:text-rose-600"
-                      aria-label="Delete comment"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
 
@@ -153,11 +180,11 @@ export default function PostDetailModal({
                 value={commentText}
                 onChange={(e) => setCommentText(e.target.value)}
                 placeholder="Add a comment..."
-                className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none"
+                className="flex-1 rounded-xl border border-slate-200 px-3.5 py-2 text-sm focus:border-indigo-500 focus:outline-none"
               />
               <button
                 type="submit"
-                disabled={!commentText.trim()}
+                disabled={submitting || !commentText.trim()}
                 className="rounded-xl bg-indigo-600 px-3 py-2 text-white transition hover:bg-indigo-700 disabled:opacity-40"
                 aria-label="Post comment"
               >

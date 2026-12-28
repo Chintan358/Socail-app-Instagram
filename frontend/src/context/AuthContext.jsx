@@ -1,64 +1,80 @@
-import { createContext, useCallback, useContext, useState } from 'react'
-import { SAMPLE_CURRENT_USER } from '../utils/mockData'
+import { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import { extractApiError } from '../services/api'
+import { authService } from '../services/authService'
 
 const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
-  // Phase 3 UI shell uses sample user when logged in; Phase 5 connects real JWT auth.
-  const [user, setUser] = useState(() => {
-    const saved = localStorage.getItem('lumina_demo_auth')
-    return saved ? JSON.parse(saved) : SAMPLE_CURRENT_USER
-  })
-  const [loading, setLoading] = useState(false)
+  const [user, setUser] = useState(null)
+  const [loading, setLoading] = useState(true)
 
-  const login = useCallback(async ({ identifier }) => {
-    setLoading(true)
-    try {
-      const demoUser = {
-        ...SAMPLE_CURRENT_USER,
-        username: identifier?.includes('@')
-          ? SAMPLE_CURRENT_USER.username
-          : identifier || SAMPLE_CURRENT_USER.username,
-      }
-      localStorage.setItem('lumina_demo_auth', JSON.stringify(demoUser))
-      setUser(demoUser)
-      return demoUser
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  const register = useCallback(async ({ full_name, username, email }) => {
-    setLoading(true)
-    try {
-      const newUser = {
-        ...SAMPLE_CURRENT_USER,
-        full_name,
-        username: username.toLowerCase(),
-        email,
-      }
-      localStorage.setItem('lumina_demo_auth', JSON.stringify(newUser))
-      setUser(newUser)
-      return newUser
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  const logout = useCallback(() => {
-    localStorage.removeItem('lumina_demo_auth')
+  const clearSession = useCallback(() => {
     localStorage.removeItem('access_token')
     localStorage.removeItem('refresh_token')
     setUser(null)
   }, [])
 
+  useEffect(() => {
+    const initAuth = async () => {
+      const token = localStorage.getItem('access_token')
+      if (!token) {
+        setLoading(false)
+        return
+      }
+      try {
+        const me = await authService.getMe()
+        setUser(me)
+      } catch {
+        clearSession()
+      } finally {
+        setLoading(false)
+      }
+    }
+    initAuth()
+
+    const handleForceLogout = () => clearSession()
+    window.addEventListener('auth:logout', handleForceLogout)
+    return () => window.removeEventListener('auth:logout', handleForceLogout)
+  }, [clearSession])
+
+  const login = useCallback(async ({ identifier, password }) => {
+    try {
+      const data = await authService.login({ identifier, password })
+      localStorage.setItem('access_token', data.access)
+      localStorage.setItem('refresh_token', data.refresh)
+      setUser(data.user)
+      return data.user
+    } catch (err) {
+      throw new Error(extractApiError(err, 'Invalid credentials.'))
+    }
+  }, [])
+
+  const register = useCallback(async (payload) => {
+    try {
+      const data = await authService.register(payload)
+      localStorage.setItem('access_token', data.access)
+      localStorage.setItem('refresh_token', data.refresh)
+      setUser(data.user)
+      return data.user
+    } catch (err) {
+      throw new Error(extractApiError(err, 'Registration failed.'))
+    }
+  }, [])
+
+  const logout = useCallback(async () => {
+    const refresh = localStorage.getItem('refresh_token')
+    clearSession()
+    if (refresh) {
+      try {
+        await authService.logout(refresh)
+      } catch {
+        // Ignore network errors on logout
+      }
+    }
+  }, [clearSession])
+
   const updateUser = useCallback((updates) => {
-    setUser((prev) => {
-      if (!prev) return prev
-      const next = { ...prev, ...updates }
-      localStorage.setItem('lumina_demo_auth', JSON.stringify(next))
-      return next
-    })
+    setUser((prev) => (prev ? { ...prev, ...updates } : prev))
   }, [])
 
   return (

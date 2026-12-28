@@ -1,54 +1,84 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { useOutletContext, useSearchParams } from 'react-router-dom'
 import { MessageCircle, Send } from 'lucide-react'
 import Avatar from '../../components/common/Avatar'
 import EmptyState from '../../components/common/EmptyState'
 import { useAuth } from '../../context/AuthContext'
+import { useToast } from '../../context/ToastContext'
+import { socialService } from '../../services/socialService'
 import { formatRelativeTime } from '../../utils/formatters'
-import { SAMPLE_CONVERSATIONS } from '../../utils/mockData'
 
 export default function MessagesPage() {
   const { user } = useAuth()
-  const [conversations] = useState(SAMPLE_CONVERSATIONS)
-  const [activeId, setActiveId] = useState(SAMPLE_CONVERSATIONS[0]?.id || null)
-  const [draft, setDraft] = useState('')
-  const [messagesByConv, setMessagesByConv] = useState({
-    1: [
-      {
-        id: 1,
-        sender_id: 2,
-        content: 'Loved the lighting on your latest studio shot!',
-        created_at: new Date(Date.now() - 25 * 60 * 1000).toISOString(),
-      },
-    ],
-    2: [
-      {
-        id: 2,
-        sender_id: 1,
-        content: 'Let us catch up this weekend.',
-        created_at: new Date(Date.now() - 12 * 3600 * 1000).toISOString(),
-      },
-    ],
+  const { showToast } = useToast()
+  const { refreshCounts } = useOutletContext()
+  const [params] = useSearchParams()
+  const [conversations, setConversations] = useState([])
+  const [activeId, setActiveId] = useState(() => {
+    const c = params.get('conv')
+    return c ? Number(c) : null
   })
+  const [messages, setMessages] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [draft, setDraft] = useState('')
+
+  const loadConversations = useCallback(async () => {
+    try {
+      const data = await socialService.getConversations()
+      const list = Array.isArray(data) ? data : []
+      setConversations(list)
+      setActiveId((prev) => prev || list[0]?.id || null)
+    } catch {
+      // ignore
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  const loadMessages = useCallback(
+    async (convId) => {
+      if (!convId) return
+      try {
+        const data = await socialService.getMessages(convId)
+        setMessages(data.results || [])
+        refreshCounts?.()
+      } catch {
+        // ignore
+      }
+    },
+    [refreshCounts]
+  )
+
+  useEffect(() => {
+    loadConversations()
+  }, [loadConversations])
+
+  useEffect(() => {
+    if (!activeId) return
+    loadMessages(activeId)
+    const timer = setInterval(() => loadMessages(activeId), 5000)
+    return () => clearInterval(timer)
+  }, [activeId, loadMessages])
 
   const activeConv = conversations.find((c) => c.id === activeId)
-  const messages = messagesByConv[activeId] || []
 
-  const handleSend = (e) => {
+  const handleSend = async (e) => {
     e.preventDefault()
     if (!draft.trim() || !activeId) return
-    setMessagesByConv((prev) => ({
-      ...prev,
-      [activeId]: [
-        ...(prev[activeId] || []),
-        {
-          id: Date.now(),
-          sender_id: user?.id || 1,
-          content: draft.trim(),
-          created_at: new Date().toISOString(),
-        },
-      ],
-    }))
+    const text = draft.trim()
     setDraft('')
+    try {
+      const sent = await socialService.sendMessage(activeId, text)
+      setMessages((prev) => [...prev, sent])
+      loadConversations()
+    } catch {
+      showToast('Failed to send message.', 'error')
+      setDraft(text)
+    }
+  }
+
+  if (loading) {
+    return <div className="h-[70vh] animate-pulse rounded-2xl bg-slate-200" />
   }
 
   if (conversations.length === 0) {
@@ -63,7 +93,6 @@ export default function MessagesPage() {
 
   return (
     <div className="grid h-[75vh] overflow-hidden rounded-2xl border border-slate-200 bg-white sm:grid-cols-5">
-      {/* Conversation list */}
       <div className="border-b border-slate-200 sm:col-span-2 sm:border-b-0 sm:border-r">
         <div className="border-b border-slate-100 px-4 py-3">
           <h1 className="text-sm font-bold text-slate-900">Messages</h1>
@@ -93,7 +122,7 @@ export default function MessagesPage() {
                   )}
                 </div>
                 <p className="truncate text-xs text-slate-500">
-                  {conv.last_message?.content}
+                  {conv.last_message?.content || 'No messages yet'}
                 </p>
               </div>
             </button>
@@ -101,7 +130,6 @@ export default function MessagesPage() {
         </div>
       </div>
 
-      {/* Active chat */}
       <div className="flex flex-col sm:col-span-3">
         {activeConv && (
           <>
@@ -118,7 +146,7 @@ export default function MessagesPage() {
 
             <div className="flex-1 space-y-2.5 overflow-y-auto p-4">
               {messages.map((m) => {
-                const isMine = m.sender_id === (user?.id || 1)
+                const isMine = m.sender?.id === user?.id
                 return (
                   <div
                     key={m.id}

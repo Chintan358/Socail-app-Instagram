@@ -1,16 +1,38 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 import PostCard from '../../components/posts/PostCard'
 import PostDetailModal from '../../components/posts/PostDetailModal'
 import EmptyState from '../../components/common/EmptyState'
-import { SAMPLE_POSTS } from '../../utils/mockData'
+import { PostSkeleton } from '../../components/common/Skeleton'
+import { postService } from '../../services/postService'
 
 export default function PostPage() {
   const { id } = useParams()
-  const found = SAMPLE_POSTS.find((p) => String(p.id) === String(id))
-  const [post, setPost] = useState(found || null)
+  const [post, setPost] = useState(null)
+  const [loading, setLoading] = useState(true)
   const [detailOpen, setDetailOpen] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    postService
+      .getPost(id)
+      .then((data) => {
+        if (active) setPost(data)
+      })
+      .catch(() => {
+        if (active) setPost(null)
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [id])
+
+  if (loading) return <PostSkeleton />
 
   if (!post) {
     return (
@@ -41,16 +63,22 @@ export default function PostPage() {
 
       <PostCard
         post={post}
-        onLikeToggle={() =>
+        onLikeToggle={async () => {
+          const wasLiked = post.is_liked
           setPost((p) => ({
             ...p,
-            is_liked: !p.is_liked,
-            likes_count: p.is_liked ? p.likes_count - 1 : p.likes_count + 1,
+            is_liked: !wasLiked,
+            likes_count: wasLiked ? p.likes_count - 1 : p.likes_count + 1,
           }))
-        }
-        onBookmarkToggle={() =>
-          setPost((p) => ({ ...p, is_bookmarked: !p.is_bookmarked }))
-        }
+          if (wasLiked) await postService.unlikePost(post.id)
+          else await postService.likePost(post.id)
+        }}
+        onBookmarkToggle={async () => {
+          const wasSaved = post.is_bookmarked
+          setPost((p) => ({ ...p, is_bookmarked: !wasSaved }))
+          if (wasSaved) await postService.unbookmarkPost(post.id)
+          else await postService.bookmarkPost(post.id)
+        }}
         onOpenDetail={() => setDetailOpen(true)}
       />
 

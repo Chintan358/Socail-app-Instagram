@@ -1,19 +1,55 @@
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, useOutletContext } from 'react-router-dom'
 import { Bell, CheckCheck } from 'lucide-react'
 import Avatar from '../../components/common/Avatar'
 import EmptyState from '../../components/common/EmptyState'
 import { useToast } from '../../context/ToastContext'
+import { socialService } from '../../services/socialService'
 import { formatRelativeTime } from '../../utils/formatters'
-import { SAMPLE_NOTIFICATIONS } from '../../utils/mockData'
 
 export default function NotificationsPage() {
   const { showToast } = useToast()
-  const [items, setItems] = useState(SAMPLE_NOTIFICATIONS)
+  const { refreshCounts } = useOutletContext()
+  const [items, setItems] = useState([])
+  const [loading, setLoading] = useState(true)
 
-  const markAllRead = () => {
+  useEffect(() => {
+    let active = true
+    socialService
+      .getNotifications(1)
+      .then((data) => {
+        if (active) setItems(data.results || [])
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const markSingleRead = async (id) => {
+    setItems((prev) =>
+      prev.map((x) => (x.id === id ? { ...x, is_read: true } : x))
+    )
+    try {
+      await socialService.markNotificationRead(id)
+      refreshCounts?.()
+    } catch {
+      // ignore
+    }
+  }
+
+  const markAllRead = async () => {
     setItems((prev) => prev.map((n) => ({ ...n, is_read: true })))
-    showToast('All notifications marked as read', 'success')
+    try {
+      await socialService.markAllNotificationsRead()
+      refreshCounts?.()
+      showToast('All notifications marked as read', 'success')
+    } catch {
+      showToast('Could not mark notifications read.', 'error')
+    }
   }
 
   const labelFor = (type) => {
@@ -47,7 +83,13 @@ export default function NotificationsPage() {
         )}
       </div>
 
-      {items.length === 0 ? (
+      {loading ? (
+        <div className="space-y-2">
+          {[1, 2, 3].map((n) => (
+            <div key={n} className="h-14 animate-pulse rounded-xl bg-slate-200" />
+          ))}
+        </div>
+      ) : items.length === 0 ? (
         <EmptyState
           icon={Bell}
           title="No notifications"
@@ -58,11 +100,7 @@ export default function NotificationsPage() {
           {items.map((n) => (
             <div
               key={n.id}
-              onClick={() =>
-                setItems((prev) =>
-                  prev.map((x) => (x.id === n.id ? { ...x, is_read: true } : x))
-                )
-              }
+              onClick={() => !n.is_read && markSingleRead(n.id)}
               className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-3.5 transition hover:bg-slate-50 ${
                 !n.is_read ? 'bg-indigo-50/40' : ''
               }`}

@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import Logo from '../../components/common/Logo'
 import { useToast } from '../../context/ToastContext'
+import { extractApiError } from '../../services/api'
+import { authService } from '../../services/authService'
 
 export default function ResetPasswordPage() {
   const [params] = useSearchParams()
@@ -10,11 +12,12 @@ export default function ResetPasswordPage() {
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [error, setError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
 
-  const uid = params.get('uid')
-  const token = params.get('token')
+  const uid = params.get('uid') || ''
+  const token = params.get('token') || ''
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
     if (password.length < 8) {
       setError('Password must be at least 8 characters.')
@@ -25,8 +28,21 @@ export default function ResetPasswordPage() {
       return
     }
     setError('')
-    showToast('Password updated. Please sign in.', 'success')
-    navigate('/login')
+    setSubmitting(true)
+    try {
+      await authService.resetPassword({
+        uid,
+        token,
+        new_password: password,
+        confirm_password: confirm,
+      })
+      showToast('Password updated. Please sign in.', 'success')
+      navigate('/login')
+    } catch (err) {
+      setError(extractApiError(err, 'Could not reset password.'))
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -66,9 +82,10 @@ export default function ResetPasswordPage() {
           />
           <button
             type="submit"
-            className="w-full rounded-xl bg-indigo-600 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700"
+            disabled={submitting || !uid || !token}
+            className="w-full rounded-xl bg-indigo-600 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
           >
-            Update password
+            {submitting ? 'Updating...' : 'Update password'}
           </button>
         </form>
 
