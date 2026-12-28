@@ -19,9 +19,9 @@ Lumina is a full-stack, Instagram-inspired social media web application built wi
 
 - **Frontend**: React, Vite, Tailwind CSS, React Router DOM, Axios, Context API, Lucide React, Vitest + React Testing Library
 - **Backend**: Python, Django, Django REST Framework, DRF Simple JWT, Django CORS Headers, Pillow, WhiteNoise, Gunicorn
-- **Database**: SQLite (`DATABASE_PATH=/var/data/db.sqlite3` in production)
+- **Database**: PostgreSQL in production via `DATABASE_URL` (`dj-database-url` + `psycopg2-binary`), with SQLite fallback for zero-setup local dev
 - **Media Storage**: Cloudinary (Python SDK, server-side uploads only)
-- **Deployment**: Render (Backend + Persistent Disk) & Vercel (Frontend)
+- **Deployment**: Render (Backend + Managed PostgreSQL) & Vercel (Frontend)
 
 ---
 

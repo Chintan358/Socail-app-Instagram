@@ -3,6 +3,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import cloudinary
+import dj_database_url
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -79,20 +80,23 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-# SQLite database configuration (supports Render Persistent Disk via DATABASE_PATH)
-DATABASE_PATH = os.environ.get("DATABASE_PATH", "").strip()
-DB_FILE = Path(DATABASE_PATH) if DATABASE_PATH else (BASE_DIR / "db.sqlite3")
-DB_FILE.parent.mkdir(parents=True, exist_ok=True)
-
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": str(DB_FILE),
-        "OPTIONS": {
-            "timeout": 20,
-        },
+# Database configuration: PostgreSQL via DATABASE_URL (production/local), with SQLite fallback for local dev
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+if DATABASE_URL:
+    DATABASES = {
+        "default": dj_database_url.parse(
+            DATABASE_URL,
+            conn_max_age=600,
+            ssl_require=not DEBUG,
+        )
     }
-}
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": str(BASE_DIR / "db.sqlite3"),
+        }
+    }
 
 AUTH_USER_MODEL = "accounts.CustomUser"
 AUTHENTICATION_BACKENDS = [
